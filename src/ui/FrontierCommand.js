@@ -10,17 +10,11 @@
 
 import { ParticleTextStream } from './ParticleTextStream.js';
 import { FrontierAura } from './FrontierAura.js';
+import { PRESET_PROMPTS } from '../data/presetPrompts.js';
 
 const REQUEST_TIMEOUT_MS = 28000;
 const MAX_QUERY_CHARS = 400;
 const MAX_HISTORY_TURNS = 3;
-
-const PRESET_PROMPTS = [
-  { label: 'Coding & Agents', query: 'Which flagship model leads in coding and long-horizon agents?' },
-  { label: '3D / WebGL', query: 'Which flagship model is strongest for 3D WebGL and game development?' },
-  { label: 'Open-Weight', query: 'What are the strongest open-weight flagship models for self-hosting?' },
-  { label: '1M Context', query: 'Which flagship models combine a 1M context window with native vision?' },
-];
 
 const MIRROR_TYPOGRAPHY_PROPS = [
   'direction',
