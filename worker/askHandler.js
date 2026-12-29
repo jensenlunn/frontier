@@ -70,19 +70,16 @@ async function handleAsk(request, env, ctx) {
 
   if (!isFollowUp) {
     const cacheLookup = await readAskCache({
-      env,
       edgeCache,
       query,
       activeChatModel,
       wantsStream,
       corsHeaders,
-      ctx,
-      allowKv: isPreset,
     });
     if (cacheLookup.hit && cacheLookup.response) {
       logAskEvent({
         mode: 'cached',
-        cache: cacheLookup.hit === 'l2' ? 'HIT-KV' : 'HIT',
+        cache: 'HIT',
         exactCount: 0,
         untrackedCount: 0,
         latencyMs: Date.now() - startedAt,
@@ -128,17 +125,15 @@ async function handleAsk(request, env, ctx) {
 
   if (!isFollowUp) {
     const writeRes = await writeAskCache({
-      env,
       edgeCache,
       query,
       activeChatModel,
       payload,
       meta,
       ctx,
-      writeL1: Boolean(edgeCache),
-      writeKv: isPreset,
+      isPreset,
     });
-    if (writeRes.wroteL1 || writeRes.wroteL2) {
+    if (writeRes.wroteL1) {
       cacheStatus = 'STORE';
     }
   }

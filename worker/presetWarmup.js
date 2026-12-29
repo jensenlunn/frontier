@@ -1,8 +1,7 @@
 import { PRESET_PROMPTS } from '../src/data/presetPrompts.js';
-import { DEFAULT_CHAT_MODEL, PRESET_KV_TTL_SEC } from './config.js';
+import { DEFAULT_CHAT_MODEL, PRESET_L1_CACHE_TTL_SEC } from './config.js';
 import { json, timingSafeEqual } from './httpSecurity.js';
 import {
-  getKvBinding,
   isCacheablePresetAnswer,
   writeAskCache,
 } from './askCache.js';
@@ -15,30 +14,16 @@ async function warmPresetCache(
     edgeCache = typeof caches !== 'undefined' && caches.default ? caches.default : null,
     executor = executeAskNonStream,
     ctx = null,
-    allowL1Only = false,
   } = {}
 ) {
-  const kvBound = Boolean(getKvBinding(env));
+  const startedAt = Date.now();
   const activeChatModel = String(env?.CHAT_MODEL || '').trim() || DEFAULT_CHAT_MODEL;
 
-  if (!kvBound && !allowL1Only) {
-    console.warn('[frontier-warm] PRESET_CACHE KV binding not configured; skipping preset warmup');
-    return {
-      ok: false,
-      skipped: true,
-      kvBound: false,
-      reason: 'PRESET_CACHE KV binding not configured',
-      total: prompts.length,
-      warmed: 0,
-      rejected: 0,
-      failed: 0,
-      results: [],
-    };
-  }
-
   let warmed = 0;
-  let skipped = 0;
+  let rejected = 0;
   let failed = 0;
+  let qdrantUsed = 0;
+  let qdrantFailed = 0;
   const results = [];
 
   for (const item of prompts) {
@@ -46,70 +31,80 @@ async function warmPresetCache(
     const id = typeof item === 'string' ? query : item?.id || query;
     if (!query) continue;
 
+    const itemStart = Date.now();
     try {
       const { payload, meta } = await executor(env, query, { activeChatModel });
+      const usedQdrant = Boolean(meta?.qdrantUsed);
+      const failedQdrant = Boolean(meta?.qdrantFailed);
+      if (usedQdrant) qdrantUsed += 1;
+      if (failedQdrant) qdrantFailed += 1;
+
       if (!isCacheablePresetAnswer(payload, meta)) {
-        skipped += 1;
+        rejected += 1;
         results.push({
           id,
           query,
           status: 'rejected_quality',
+          qdrantConfigured: Boolean(meta?.qdrantConfigured),
+          qdrantUsed: usedQdrant,
+          qdrantFailed: failedQdrant,
+          wroteL1: false,
           usedModel: meta?.usedModel || null,
           finishReason: meta?.finishReason || null,
+          latencyMs: Date.now() - itemStart,
         });
         continue;
       }
 
       const writeRes = await writeAskCache({
-        env,
         edgeCache,
         query,
         activeChatModel,
         payload,
         meta,
         ctx,
-        writeL1: Boolean(edgeCache),
-        writeKv: kvBound,
-        kvTtlSec: PRESET_KV_TTL_SEC,
+        isPreset: true,
+        l1TtlSec: PRESET_L1_CACHE_TTL_SEC,
       });
 
-      if (kvBound && !writeRes.wroteL2) {
-        failed += 1;
-        results.push({
-          id,
-          query,
-          status: 'error',
-          error: writeRes.reason || 'kv_write_failed',
-        });
-      } else {
-        warmed += 1;
-        results.push({
-          id,
-          query,
-          status: 'warmed',
-          key: writeRes.key,
-          wroteL1: writeRes.wroteL1,
-          wroteL2: writeRes.wroteL2,
-        });
-      }
+      warmed += 1;
+      results.push({
+        id,
+        query,
+        status: 'warmed',
+        qdrantConfigured: Boolean(meta?.qdrantConfigured),
+        qdrantUsed: usedQdrant,
+        qdrantFailed: failedQdrant,
+        wroteL1: writeRes.wroteL1,
+        usedModel: meta?.usedModel || null,
+        finishReason: meta?.finishReason || null,
+        latencyMs: Date.now() - itemStart,
+      });
     } catch (err) {
       failed += 1;
       results.push({
         id,
         query,
         status: 'error',
+        qdrantConfigured: Boolean(env?.QDRANT_URL && env?.QDRANT_API_KEY),
+        qdrantUsed: false,
+        qdrantFailed: true,
+        wroteL1: false,
         error: err?.message || String(err),
+        latencyMs: Date.now() - itemStart,
       });
     }
   }
 
   return {
-    ok: failed === 0,
-    skipped,
-    kvBound,
+    ok: failed === 0 && qdrantFailed === 0,
     total: prompts.length,
     warmed,
+    rejected,
     failed,
+    qdrantUsed,
+    qdrantFailed,
+    durationMs: Date.now() - startedAt,
     results,
   };
 }
@@ -131,7 +126,7 @@ async function handleWarm(request, env, ctx = null) {
   }
 
   const summary = await warmPresetCache(env, { ctx });
-  return json(summary, summary.failed > 0 && summary.warmed > 0 ? 207 : 200);
+  return json(summary, summary.ok ? 200 : summary.warmed > 0 || summary.qdrantUsed > 0 ? 207 : 502);
 }
 
 export {

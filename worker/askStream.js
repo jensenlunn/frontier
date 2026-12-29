@@ -170,7 +170,6 @@ function createAskSseResponse({
 
         if (!streamClosed && !isFollowUp && query) {
           const writeRes = await writeAskCache({
-            env,
             edgeCache,
             query,
             activeChatModel,
@@ -184,10 +183,9 @@ function createAskSseResponse({
               degraded: false,
             },
             ctx,
-            writeL1: Boolean(edgeCache),
-            writeKv: isPreset,
+            isPreset,
           });
-          if (writeRes.wroteL1 || writeRes.wroteL2) {
+          if (writeRes.wroteL1) {
             cacheStatus = 'STORE';
           }
         }

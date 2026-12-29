@@ -1,34 +1,17 @@
 import {
   ASK_CACHE_TTL_SEC,
-  PRESET_KV_TTL_SEC,
-  PRESET_KV_EDGE_CACHE_TTL_SEC,
-  CATALOG_CACHE_VERSION,
+  PRESET_L1_CACHE_TTL_SEC,
   DEFAULT_CHAT_MODEL,
   sha256Hex,
 } from './config.js';
 import { buildAskCacheKeyInput } from './prompting.js';
 
-const CACHE_SCHEMA_VERSION = 1;
 const MIN_PRESET_ANSWER_CHARS = 40;
 const ERROR_ANSWER_PREFIX_RE =
   /^(sorry|error|unable to|i couldn['’]t|temporarily unavailable|frontier ai is temporarily unavailable)\b/i;
 
-function getKvBinding(env) {
-  const kv = env?.PRESET_CACHE;
-  if (kv && typeof kv.get === 'function' && typeof kv.put === 'function') {
-    return kv;
-  }
-  return null;
-}
-
-async function buildArtifactCacheKey(query, activeChatModel = DEFAULT_CHAT_MODEL) {
-  const canonicalBase = buildAskCacheKeyInput(String(query || '').trim(), activeChatModel, true).replace(/\|sse$/, '');
-  const hash = await sha256Hex(canonicalBase);
-  return `preset:v${CACHE_SCHEMA_VERSION}:${CATALOG_CACHE_VERSION}:${hash}`;
-}
-
 async function buildL1CacheRequest(query, activeChatModel = DEFAULT_CHAT_MODEL, wantsStream = true) {
-  const cacheKeyInput = buildAskCacheKeyInput(query, activeChatModel, wantsStream);
+  const cacheKeyInput = buildAskCacheKeyInput(String(query || '').trim(), activeChatModel, wantsStream);
   const keyHash = await sha256Hex(cacheKeyInput);
   return new Request(`https://frontier-cache.internal/api/ask/${keyHash}`, { method: 'GET' });
 }
@@ -120,145 +103,80 @@ function withCorsHeaders(response, corsHeaders = {}) {
 }
 
 async function readAskCache({
-  env,
   edgeCache,
   query,
   activeChatModel = DEFAULT_CHAT_MODEL,
   wantsStream = true,
   corsHeaders = {},
-  ctx = null,
-  allowKv = true,
 }) {
-  const l1Request = edgeCache
-    ? await buildL1CacheRequest(query, activeChatModel, wantsStream).catch(() => null)
-    : null;
-
-  if (edgeCache && l1Request) {
-    try {
-      const cachedRes = await edgeCache.match(l1Request);
-      if (cachedRes) {
-        return { hit: 'l1', response: withCorsHeaders(cachedRes, corsHeaders), l1Request };
-      }
-    } catch {
-      // Fall through to L2 KV
-    }
+  if (!edgeCache) {
+    return { hit: null, response: null, l1Request: null };
   }
 
-  const kv = allowKv ? getKvBinding(env) : null;
-  if (kv) {
-    try {
-      const kvKey = await buildArtifactCacheKey(query, activeChatModel);
-      const envelope = await kv.get(kvKey, 'json', { cacheTtl: PRESET_KV_EDGE_CACHE_TTL_SEC });
-      if (
-        envelope &&
-        envelope.v === CACHE_SCHEMA_VERSION &&
-        isCacheablePresetAnswer(envelope.payload, envelope.meta)
-      ) {
-        const payload = envelope.payload;
-        const response = wantsStream
-          ? toSseResponse(payload, { corsHeaders, cacheStatus: 'HIT-KV' })
-          : toJsonResponse(payload, { corsHeaders, cacheStatus: 'HIT-KV' });
+  const l1Request = await buildL1CacheRequest(query, activeChatModel, wantsStream).catch(() => null);
+  if (!l1Request) {
+    return { hit: null, response: null, l1Request: null };
+  }
 
-        if (edgeCache && l1Request) {
-          const l1Cached = wantsStream
-            ? toSseResponse(payload, { cacheStatus: 'HIT', maxAgeSec: ASK_CACHE_TTL_SEC })
-            : toJsonResponse(payload, { cacheStatus: 'HIT', maxAgeSec: ASK_CACHE_TTL_SEC });
-          const putPromise = edgeCache.put(l1Request, l1Cached).catch(() => {});
-          if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(putPromise);
-        }
-
-        return { hit: 'l2', payload, response, l1Request };
-      }
-    } catch {
-      // Treat KV read errors as cache miss
+  try {
+    const cachedRes = await edgeCache.match(l1Request);
+    if (cachedRes) {
+      return { hit: 'l1', response: withCorsHeaders(cachedRes, corsHeaders), l1Request };
     }
+  } catch {
+    // Treat edge cache read errors as cache miss
   }
 
   return { hit: null, response: null, l1Request };
 }
 
 async function writeAskCache({
-  env,
   edgeCache,
   query,
   activeChatModel = DEFAULT_CHAT_MODEL,
   payload,
   meta = null,
   ctx = null,
-  writeL1 = true,
-  writeKv = false,
-  l1TtlSec = ASK_CACHE_TTL_SEC,
-  kvTtlSec = PRESET_KV_TTL_SEC,
+  isPreset = false,
+  l1TtlSec = isPreset ? PRESET_L1_CACHE_TTL_SEC : ASK_CACHE_TTL_SEC,
 }) {
-  const result = { wroteL1: false, wroteL2: false, reason: null, key: null };
-  const validForL1 =
-    Boolean(payload?.answer) && (payload.mode !== 'model_advisor' || Boolean(payload.recommendedLab));
-
-  if (writeL1 && edgeCache && validForL1) {
-    try {
-      const [sseReq, jsonReq] = await Promise.all([
-        buildL1CacheRequest(query, activeChatModel, true),
-        buildL1CacheRequest(query, activeChatModel, false),
-      ]);
-      const sseRes = toSseResponse(payload, { cacheStatus: 'HIT', maxAgeSec: l1TtlSec });
-      const jsonRes = toJsonResponse(payload, { cacheStatus: 'HIT', maxAgeSec: l1TtlSec });
-      const putAll = Promise.all([
-        edgeCache.put(sseReq, sseRes),
-        edgeCache.put(jsonReq, jsonRes),
-      ]).catch(() => {});
-      if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(putAll);
-      else await putAll;
-      result.wroteL1 = true;
-    } catch {
-      // Non-fatal L1 write error
-    }
+  if (!edgeCache) {
+    return { wroteL1: false, reason: 'cache_unavailable' };
   }
 
-  if (writeKv) {
+  if (isPreset) {
     if (!isCacheablePresetAnswer(payload, meta)) {
-      result.reason = 'quality_guard';
-      return result;
+      return { wroteL1: false, reason: 'quality_guard' };
     }
-    const kv = getKvBinding(env);
-    if (!kv) {
-      result.reason = 'kv_unbound';
-      return result;
-    }
-    try {
-      const key = await buildArtifactCacheKey(query, activeChatModel);
-      result.key = key;
-      const envelope = {
-        v: CACHE_SCHEMA_VERSION,
-        generatedAt: new Date().toISOString(),
-        catalogVersion: CATALOG_CACHE_VERSION,
-        payload,
-        meta: {
-          requestedModel: meta?.requestedModel || activeChatModel,
-          usedModel: meta?.usedModel || activeChatModel,
-          finishReason: meta?.finishReason || 'stop',
-          qdrantConfigured: Boolean(meta?.qdrantConfigured),
-          qdrantFailed: Boolean(meta?.qdrantFailed),
-          degraded: false,
-        },
-      };
-      const putPromise = kv
-        .put(key, JSON.stringify(envelope), { expirationTtl: kvTtlSec })
-        .catch(() => {});
-      if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(putPromise);
-      else await putPromise;
-      result.wroteL2 = true;
-    } catch (err) {
-      result.reason = err?.message || 'kv_write_failed';
+  } else {
+    const validForL1 =
+      Boolean(payload?.answer) &&
+      (payload.mode !== 'model_advisor' || Boolean(payload.recommendedLab));
+    if (!validForL1) {
+      return { wroteL1: false, reason: 'not_cacheable' };
     }
   }
 
-  return result;
+  try {
+    const [sseReq, jsonReq] = await Promise.all([
+      buildL1CacheRequest(query, activeChatModel, true),
+      buildL1CacheRequest(query, activeChatModel, false),
+    ]);
+    const sseRes = toSseResponse(payload, { cacheStatus: 'HIT', maxAgeSec: l1TtlSec });
+    const jsonRes = toJsonResponse(payload, { cacheStatus: 'HIT', maxAgeSec: l1TtlSec });
+    const putAll = Promise.all([
+      edgeCache.put(sseReq, sseRes),
+      edgeCache.put(jsonReq, jsonRes),
+    ]).catch(() => {});
+    if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(putAll);
+    else await putAll;
+    return { wroteL1: true, reason: null };
+  } catch {
+    return { wroteL1: false, reason: 'l1_write_failed' };
+  }
 }
 
 export {
-  CACHE_SCHEMA_VERSION,
-  getKvBinding,
-  buildArtifactCacheKey,
   buildL1CacheRequest,
   isCacheablePresetAnswer,
   toJsonResponse,

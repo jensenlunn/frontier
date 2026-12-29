@@ -47,6 +47,7 @@ async function prepareAskContext(env, query, history = []) {
   let yearMeta = null;
   let source = 'frontier-meta';
   const qdrantConfigured = Boolean(normalizeQdrantUrl(env?.QDRANT_URL) && env?.QDRANT_API_KEY);
+  let qdrantUsed = false;
   let qdrantFailed = false;
 
   if (mode === 'check_rag') {
@@ -136,6 +137,7 @@ async function prepareAskContext(env, query, history = []) {
       }
 
       if (qdrantResult) {
+        qdrantUsed = true;
         mode = 'model_advisor';
         source = 'frontier-index';
         const rankedOut = rankCandidates(retrievalQuery, effectiveIntent, qdrantResult, modelMention);
@@ -198,6 +200,7 @@ async function prepareAskContext(env, query, history = []) {
     messages,
     modelMention,
     qdrantConfigured,
+    qdrantUsed,
     qdrantFailed,
   };
 }
@@ -248,6 +251,7 @@ async function executeAskNonStream(env, query, { history = [], activeChatModel }
     usedModel,
     finishReason,
     qdrantConfigured: context.qdrantConfigured,
+    qdrantUsed: context.qdrantUsed,
     qdrantFailed: context.qdrantFailed,
     degraded,
   };

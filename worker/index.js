@@ -98,16 +98,11 @@ export default {
       ctx.waitUntil(
         warmPresetCache(env, { ctx })
           .then((res) => {
-            if (res?.skipped === true) {
-              console.warn('[frontier-warm] skipped:', res.reason);
-            } else if (!res?.ok) {
-              console.error(
-                `[frontier-warm] completed with errors warmed=${res?.warmed} skipped=${res?.skipped} failed=${res?.failed}`
-              );
+            const summaryLine = `warmed=${res?.warmed} rejected=${res?.rejected} failed=${res?.failed} qdrantUsed=${res?.qdrantUsed}/${res?.total} qdrantFailed=${res?.qdrantFailed} durationMs=${res?.durationMs}`;
+            if (!res?.ok) {
+              console.error(`[frontier-warm] completed with errors ${summaryLine}`);
             } else {
-              console.log(
-                `[frontier-warm] ok warmed=${res.warmed} skipped=${res.skipped} failed=${res.failed}`
-              );
+              console.log(`[frontier-warm] ok ${summaryLine}`);
             }
           })
           .catch((err) => {
