@@ -31,6 +31,10 @@ import {
   searchQdrantScores,
 } from './qdrantSync.js';
 
+function isQdrantConfigured(env) {
+  return Boolean(normalizeQdrantUrl(env?.QDRANT_URL) && String(env?.QDRANT_API_KEY || '').trim());
+}
+
 async function prepareAskContext(env, query, history = []) {
   const preIntent = classifyPreIntent(query);
   const {
@@ -46,7 +50,7 @@ async function prepareAskContext(env, query, history = []) {
   let unmetFilters = [];
   let yearMeta = null;
   let source = 'frontier-meta';
-  const qdrantConfigured = Boolean(normalizeQdrantUrl(env?.QDRANT_URL) && env?.QDRANT_API_KEY);
+  const qdrantConfigured = isQdrantConfigured(env);
   let qdrantUsed = false;
   let qdrantFailed = false;
 
@@ -88,6 +92,11 @@ async function prepareAskContext(env, query, history = []) {
               currentVector,
               Math.max(24, MODEL_PROFILES.length)
             );
+            if (!currentQdrantResult) {
+              qdrantFailed = true;
+            }
+          } else {
+            qdrantFailed = true;
           }
         } catch {
           qdrantFailed = true;
@@ -127,6 +136,9 @@ async function prepareAskContext(env, query, history = []) {
                 vector,
                 Math.max(24, MODEL_PROFILES.length)
               );
+              if (!qdrantResult) {
+                qdrantFailed = true;
+              }
             } else {
               qdrantFailed = true;
             }
@@ -138,6 +150,7 @@ async function prepareAskContext(env, query, history = []) {
 
       if (qdrantResult) {
         qdrantUsed = true;
+        qdrantFailed = false;
         mode = 'model_advisor';
         source = 'frontier-index';
         const rankedOut = rankCandidates(retrievalQuery, effectiveIntent, qdrantResult, modelMention);
@@ -226,6 +239,11 @@ async function executeAskNonStream(env, query, { history = [], activeChatModel }
       answer = `${top.lab}'s ${top.model}: ${top.summary}`;
       degraded = true;
     } else {
+      if (err && typeof err === 'object' && Object.isExtensible(err)) {
+        err.modelMention = modelMention;
+        err.qdrantUsed = context.qdrantUsed;
+        err.qdrantFailed = context.qdrantFailed;
+      }
       throw err;
     }
   }
@@ -260,6 +278,7 @@ async function executeAskNonStream(env, query, { history = [], activeChatModel }
 }
 
 export {
+  isQdrantConfigured,
   prepareAskContext,
   executeAskNonStream,
 };

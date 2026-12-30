@@ -26,6 +26,8 @@ function normalizePresetQuery(query) {
     .normalize('NFKC')
     .trim()
     .replace(/\s+/g, ' ')
+    .replace(/[?？。.,!！]+$/g, '')
+    .trim()
     .toLowerCase();
 }
 
@@ -37,7 +39,6 @@ function isPresetPrompt(query) {
 
 export {
   PRESET_PROMPTS,
-  PRESET_PROMPT_SET,
   normalizePresetQuery,
   isPresetPrompt,
 };

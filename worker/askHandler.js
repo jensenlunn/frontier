@@ -108,12 +108,13 @@ async function handleAsk(request, env, ctx) {
   let result;
   try {
     result = await executeAskNonStream(env, query, { history, activeChatModel });
-  } catch {
+  } catch (err) {
+    const errMention = err?.modelMention;
     logAskEvent({
       mode: 'error',
       cache: isFollowUp ? 'BYPASS' : 'MISS',
-      exactCount: 0,
-      untrackedCount: 0,
+      exactCount: errMention?.exactMatches?.length || 0,
+      untrackedCount: errMention?.untrackedMentions?.length || 0,
       latencyMs: Date.now() - startedAt,
       llmModel: null,
     });
@@ -149,7 +150,7 @@ async function handleAsk(request, env, ctx) {
 
   return toJsonResponse(payload, {
     corsHeaders,
-    cacheStatus: isFollowUp ? 'BYPASS' : 'MISS',
+    cacheStatus,
   });
 }
 

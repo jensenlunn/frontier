@@ -1,5 +1,6 @@
 import { LAST_CHECKED } from '../src/data/modelProfiles.js';
 import {
+  DEFAULT_CHAT_MODEL,
   SHARED_TEXT_ENCODER,
   AI_STREAM_IDLE_TIMEOUT_MS,
 } from './config.js';
@@ -20,7 +21,7 @@ function createAskSseResponse({
   isFollowUp,
   isPreset = false,
   query = '',
-  activeChatModel = '',
+  activeChatModel = DEFAULT_CHAT_MODEL,
   edgeCache,
   mode,
   source,
@@ -30,8 +31,10 @@ function createAskSseResponse({
   messages,
   modelMention,
   qdrantConfigured = false,
+  qdrantUsed = false,
   qdrantFailed = false,
 }) {
+  const resolvedChatModel = String(activeChatModel || '').trim() || DEFAULT_CHAT_MODEL;
   const encoder = SHARED_TEXT_ENCODER;
   const decoder = new TextDecoder();
   let activeReader = null;
@@ -172,13 +175,14 @@ function createAskSseResponse({
           const writeRes = await writeAskCache({
             edgeCache,
             query,
-            activeChatModel,
+            activeChatModel: resolvedChatModel,
             payload: donePayload,
             meta: {
-              requestedModel: activeChatModel,
+              requestedModel: resolvedChatModel,
               usedModel,
               finishReason,
               qdrantConfigured,
+              qdrantUsed,
               qdrantFailed,
               degraded: false,
             },

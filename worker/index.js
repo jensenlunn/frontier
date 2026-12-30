@@ -61,12 +61,15 @@ export default {
         return await handleHealth(request, env);
       }
 
-      if (url.pathname === '/api/sync' && request.method === 'POST') {
+      if (url.pathname === '/api/sync') {
+        if (request.method !== 'POST') {
+          return json({ error: 'Method not allowed' }, 405);
+        }
         return await handleSync(request, env);
       }
 
       if (url.pathname === '/api/warm') {
-        return await handleWarm(request, env, ctx);
+        return await handleWarm(request, env);
       }
 
       if (url.pathname === '/api/ask') {
@@ -96,7 +99,7 @@ export default {
   async scheduled(event, env, ctx) {
     if (event?.cron === PRESET_WARM_CRON) {
       ctx.waitUntil(
-        warmPresetCache(env, { ctx })
+        warmPresetCache(env)
           .then((res) => {
             const summaryLine = `warmed=${res?.warmed} rejected=${res?.rejected} failed=${res?.failed} qdrantUsed=${res?.qdrantUsed}/${res?.total} qdrantFailed=${res?.qdrantFailed} durationMs=${res?.durationMs}`;
             if (!res?.ok) {

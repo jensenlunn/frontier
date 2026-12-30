@@ -10,8 +10,13 @@ const MIN_PRESET_ANSWER_CHARS = 40;
 const ERROR_ANSWER_PREFIX_RE =
   /^(sorry|error|unable to|i couldn['’]t|temporarily unavailable|frontier ai is temporarily unavailable)\b/i;
 
+function normalizeChatModel(activeChatModel) {
+  return String(activeChatModel || '').trim() || DEFAULT_CHAT_MODEL;
+}
+
 async function buildL1CacheRequest(query, activeChatModel = DEFAULT_CHAT_MODEL, wantsStream = true) {
-  const cacheKeyInput = buildAskCacheKeyInput(String(query || '').trim(), activeChatModel, wantsStream);
+  const model = normalizeChatModel(activeChatModel);
+  const cacheKeyInput = buildAskCacheKeyInput(String(query || '').trim(), model, wantsStream);
   const keyHash = await sha256Hex(cacheKeyInput);
   return new Request(`https://frontier-cache.internal/api/ask/${keyHash}`, { method: 'GET' });
 }
@@ -95,10 +100,12 @@ function toSseResponse(
   });
 }
 
-function withCorsHeaders(response, corsHeaders = {}) {
-  if (!corsHeaders || Object.keys(corsHeaders).length === 0) return response;
+function formatClientHitResponse(response, corsHeaders = {}, wantsStream = true) {
   const headers = new Headers(response.headers);
-  for (const [k, v] of Object.entries(corsHeaders)) headers.set(k, v);
+  headers.set('cache-control', wantsStream ? 'no-cache, no-transform' : 'no-store');
+  if (corsHeaders) {
+    for (const [k, v] of Object.entries(corsHeaders)) headers.set(k, v);
+  }
   return new Response(response.body, { status: response.status, headers });
 }
 
@@ -121,7 +128,11 @@ async function readAskCache({
   try {
     const cachedRes = await edgeCache.match(l1Request);
     if (cachedRes) {
-      return { hit: 'l1', response: withCorsHeaders(cachedRes, corsHeaders), l1Request };
+      return {
+        hit: 'l1',
+        response: formatClientHitResponse(cachedRes, corsHeaders, wantsStream),
+        l1Request,
+      };
     }
   } catch {
     // Treat edge cache read errors as cache miss
@@ -144,13 +155,24 @@ async function writeAskCache({
     return { wroteL1: false, reason: 'cache_unavailable' };
   }
 
+  const normalizedModel = normalizeChatModel(activeChatModel);
+
   if (isPreset) {
     if (!isCacheablePresetAnswer(payload, meta)) {
       return { wroteL1: false, reason: 'quality_guard' };
     }
   } else {
+    const modelMismatch = Boolean(
+      meta?.requestedModel && meta?.usedModel && meta.usedModel !== meta.requestedModel
+    );
+    const qdrantDegraded = Boolean(meta?.qdrantConfigured === true && meta?.qdrantFailed === true);
     const validForL1 =
       Boolean(payload?.answer) &&
+      payload.truncated !== true &&
+      meta?.degraded !== true &&
+      meta?.finishReason !== 'length' &&
+      !modelMismatch &&
+      !qdrantDegraded &&
       (payload.mode !== 'model_advisor' || Boolean(payload.recommendedLab));
     if (!validForL1) {
       return { wroteL1: false, reason: 'not_cacheable' };
@@ -159,17 +181,20 @@ async function writeAskCache({
 
   try {
     const [sseReq, jsonReq] = await Promise.all([
-      buildL1CacheRequest(query, activeChatModel, true),
-      buildL1CacheRequest(query, activeChatModel, false),
+      buildL1CacheRequest(query, normalizedModel, true),
+      buildL1CacheRequest(query, normalizedModel, false),
     ]);
     const sseRes = toSseResponse(payload, { cacheStatus: 'HIT', maxAgeSec: l1TtlSec });
     const jsonRes = toJsonResponse(payload, { cacheStatus: 'HIT', maxAgeSec: l1TtlSec });
     const putAll = Promise.all([
       edgeCache.put(sseReq, sseRes),
       edgeCache.put(jsonReq, jsonRes),
-    ]).catch(() => {});
-    if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(putAll);
-    else await putAll;
+    ]);
+    if (ctx && typeof ctx.waitUntil === 'function') {
+      ctx.waitUntil(putAll.catch(() => {}));
+    } else {
+      await putAll;
+    }
     return { wroteL1: true, reason: null };
   } catch {
     return { wroteL1: false, reason: 'l1_write_failed' };
