@@ -2,6 +2,7 @@ import {
   MODEL_PROFILES,
   LAST_CHECKED,
 } from '../src/data/modelProfiles.js';
+import { PRESET_WARM_CRON } from './config.js';
 import {
   json,
   isAllowedOrigin,
@@ -34,6 +35,10 @@ import {
   handleSync,
 } from './qdrantSync.js';
 import { handleAsk } from './askHandler.js';
+import {
+  warmPresetCache,
+  handleWarm,
+} from './presetWarmup.js';
 
 async function handleHealth(request, env) {
   return json(
@@ -56,8 +61,15 @@ export default {
         return await handleHealth(request, env);
       }
 
-      if (url.pathname === '/api/sync' && request.method === 'POST') {
+      if (url.pathname === '/api/sync') {
+        if (request.method !== 'POST') {
+          return json({ error: 'Method not allowed' }, 405);
+        }
         return await handleSync(request, env);
+      }
+
+      if (url.pathname === '/api/warm') {
+        return await handleWarm(request, env);
       }
 
       if (url.pathname === '/api/ask') {
@@ -85,6 +97,24 @@ export default {
   },
 
   async scheduled(event, env, ctx) {
+    if (event?.cron === PRESET_WARM_CRON) {
+      ctx.waitUntil(
+        warmPresetCache(env)
+          .then((res) => {
+            const summaryLine = `warmed=${res?.warmed} rejected=${res?.rejected} failed=${res?.failed} qdrantUsed=${res?.qdrantUsed}/${res?.total} qdrantFailed=${res?.qdrantFailed} durationMs=${res?.durationMs}`;
+            if (!res?.ok) {
+              console.error(`[frontier-warm] completed with errors ${summaryLine}`);
+            } else {
+              console.log(`[frontier-warm] ok ${summaryLine}`);
+            }
+          })
+          .catch((err) => {
+            console.error('[frontier-warm] scheduled warmup threw:', err?.message || err);
+          })
+      );
+      return;
+    }
+
     ctx.waitUntil(
       syncQdrantIndex(env)
         .then((res) => {

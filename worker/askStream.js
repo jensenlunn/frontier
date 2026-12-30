@@ -1,7 +1,7 @@
 import { LAST_CHECKED } from '../src/data/modelProfiles.js';
 import {
+  DEFAULT_CHAT_MODEL,
   SHARED_TEXT_ENCODER,
-  ASK_CACHE_TTL_SEC,
   AI_STREAM_IDLE_TIMEOUT_MS,
 } from './config.js';
 import { withTimeout, logAskEvent } from './httpSecurity.js';
@@ -11,6 +11,7 @@ import {
   extractChatText,
   openChatStreamWithFallback,
 } from './aiClient.js';
+import { writeAskCache } from './askCache.js';
 
 function createAskSseResponse({
   env,
@@ -18,8 +19,10 @@ function createAskSseResponse({
   startedAt,
   corsHeaders,
   isFollowUp,
+  isPreset = false,
+  query = '',
+  activeChatModel = DEFAULT_CHAT_MODEL,
   edgeCache,
-  askCacheKey,
   mode,
   source,
   matches,
@@ -27,10 +30,13 @@ function createAskSseResponse({
   compactMatches,
   messages,
   modelMention,
+  qdrantConfigured = false,
+  qdrantUsed = false,
+  qdrantFailed = false,
 }) {
+  const resolvedChatModel = String(activeChatModel || '').trim() || DEFAULT_CHAT_MODEL;
   const encoder = SHARED_TEXT_ENCODER;
   const decoder = new TextDecoder();
-  const cachedFrames = askCacheKey ? [] : null;
   let activeReader = null;
   let streamClosed = false;
   let usedModel = null;
@@ -40,7 +46,6 @@ function createAskSseResponse({
       const sendEvent = (event, payload) => {
         if (streamClosed) return;
         const frame = `event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`;
-        if (cachedFrames) cachedFrames.push(frame);
         try {
           controller.enqueue(encoder.encode(frame));
         } catch {
@@ -146,15 +151,12 @@ function createAskSseResponse({
         }
 
         const cleanFinal = sanitizeOutputText(fullText);
-        const topCandidates = displayMatches;
         const topMatch =
-          mode === 'model_advisor' ? detectRecommendedLab(cleanFinal, topCandidates) : null;
+          mode === 'model_advisor' ? detectRecommendedLab(cleanFinal, displayMatches) : null;
         finalMode = topMatch ? mode : mode === 'model_advisor' ? 'off_topic' : mode;
         const finalMatches = topMatch ? compactMatches : [];
-        const shouldCache =
-          Boolean(cleanFinal) && (mode !== 'model_advisor' || Boolean(topMatch));
 
-        sendEvent('done', {
+        const donePayload = {
           mode: finalMode,
           answer: cleanFinal,
           recommendedLab: topMatch?.lab || null,
@@ -165,20 +167,31 @@ function createAskSseResponse({
           source: topMatch ? source : 'frontier-meta',
           lastChecked: LAST_CHECKED,
           ...(finishReason === 'length' ? { truncated: true } : {}),
-        });
+        };
 
-        if (!streamClosed && edgeCache && askCacheKey && cachedFrames && shouldCache) {
-          cacheStatus = 'STORE';
-          const cacheableSse = new Response(cachedFrames.join(''), {
-            status: 200,
-            headers: {
-              'content-type': 'text/event-stream; charset=utf-8',
-              'cache-control': `public, max-age=${ASK_CACHE_TTL_SEC}`,
-              'x-frontier-cache': 'HIT',
+        sendEvent('done', donePayload);
+
+        if (!streamClosed && !isFollowUp && query) {
+          const writeRes = await writeAskCache({
+            edgeCache,
+            query,
+            activeChatModel: resolvedChatModel,
+            payload: donePayload,
+            meta: {
+              requestedModel: resolvedChatModel,
+              usedModel,
+              finishReason,
+              qdrantConfigured,
+              qdrantUsed,
+              qdrantFailed,
+              degraded: false,
             },
+            ctx,
+            isPreset,
           });
-          const putPromise = edgeCache.put(askCacheKey, cacheableSse).catch(() => {});
-          if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(putPromise);
+          if (writeRes.wroteL1) {
+            cacheStatus = 'STORE';
+          }
         }
       } catch {
         if (streamClosed) return;
