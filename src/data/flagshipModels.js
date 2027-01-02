@@ -7,7 +7,7 @@
  * Update `LAST_CHECKED` (YYYY-MM-DD) each day after verifying flagship releases;
  * it is displayed automatically in the bottom horizon footer bar.
  */
-export const LAST_CHECKED = '2026-12-31';
+export const LAST_CHECKED = '2027-01-02';
 
 export const FLAGSHIP_MODELS = {
   // Section 2 — Global AI Labs (Left Wing)

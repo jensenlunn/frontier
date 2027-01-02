@@ -1,6 +1,6 @@
 {
   "lab": "xAI",
-  "updatedAt": "2026-12-24",
+  "updatedAt": "2027-01-02",
   "models": [
     {
       "id": 123,
@@ -111,6 +111,63 @@
       ],
       "summary": "xAI's July 2026 prior-generation reasoning model with configurable effort, EU API availability, and 500K context at $2/$6 per 1M tokens ($3.00 blended).",
       "notes": "Trails Grok 4.6 and flagship Grok 4.7 at the same $2/$6 headline rate, though its $0.30/1M cache-hit fee was lower than Grok 4.6's $0.50/1M."
+    },
+    {
+      "id": 134,
+      "lab": "xAI",
+      "model": "Grok 5 Beta",
+      "aliases": [
+        "grok 5 beta",
+        "grok-5-beta",
+        "grok 5",
+        "grok-5",
+        "grok5"
+      ],
+      "releaseDate": "2026-12-31",
+      "stage": 1,
+      "url": "https://x.ai/news/grok-5",
+      "meta": {
+        "region": "Global",
+        "openWeight": false,
+        "license": "Proprietary API (Closed Beta)",
+        "contextWindow": 576000,
+        "modalities": [
+          "text",
+          "vision"
+        ],
+        "pricePer1M": 3.0,
+        "outputTokPerSec": null
+      },
+      "scores": {
+        "coding": null,
+        "agents": null,
+        "reasoning": null,
+        "math": null,
+        "vision": null,
+        "longContext": null,
+        "chinese": null,
+        "creative": null,
+        "speed": null,
+        "value": null
+      },
+      "benchmarks": {
+        "lmArenaOverallElo": null,
+        "lmArenaCodingElo": null,
+        "sweBenchVerified": null,
+        "liveCodeBench": null,
+        "gpqaDiamond": null,
+        "artificialAnalysisIndex": 60,
+        "aaVersion": "v5.1"
+      },
+      "strengths": [
+        "1.8T looped transformer architecture",
+        "AA Index v5.1 score of 60 (+26 vs Grok 4.7)",
+        "576K combined context window",
+        "configurable reasoning effort (low to max)",
+        "50% beta API discount ($1/$3 per 1M)"
+      ],
+      "summary": "xAI / SpaceXSI's December 2026 closed-beta frontier model (1.8T looped transformer trained on 220,000 NVIDIA GPUs in 11 days) scoring 60 on Artificial Analysis Intelligence Index v5.1 with a 576K combined context window and configurable reasoning effort.",
+      "notes": "Closed beta (apply at grok.com/grok-5-beta; Ultra subscribers and select enterprise API teams). API ID: grok-5-beta. List pricing (<256K prompt): $2.00 input / $6.00 output / $0.20 cached per 1M ($3.00 blended); 50% off during beta ($1.00 / $3.00 / $0.10, $1.50 blended); 2x surcharge at >=256K prompt tokens. Docs still recommend Grok 4.7 for public GA API access; 1M context planned post-beta."
     }
   ]
 }

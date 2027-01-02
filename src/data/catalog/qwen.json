@@ -1,6 +1,6 @@
 {
   "lab": "Qwen",
-  "updatedAt": "2026-12-24",
+  "updatedAt": "2027-01-02",
   "models": [
     {
       "id": 107,
@@ -170,6 +170,61 @@
       ],
       "summary": "Alibaba's July 2025 Apache 2.0-licensed 480B MoE (35B active) coding specialist with 262K context and budget $0.30/$1.00 per 1M token pricing ($0.48 blended).",
       "notes": "Lacks a dedicated reasoning mode and is dated relative to Qwen3.8/Qwen4, scoring 1356 on LMArena Text in late-2026 registries."
+    },
+    {
+      "id": 133,
+      "lab": "Qwen",
+      "model": "Qwen-Image-3.5",
+      "aliases": [
+        "qwen-image-3.5",
+        "qwen image 3.5",
+        "qwen-image 3.5",
+        "千问图像3.5"
+      ],
+      "releaseDate": "2026-12-30",
+      "stage": 2,
+      "url": "https://www.alibabacloud.com/help/en/model-studio/qwen-image-3-5",
+      "meta": {
+        "region": "China",
+        "openWeight": false,
+        "license": "Proprietary API",
+        "contextWindow": null,
+        "modalities": [
+          "image"
+        ],
+        "pricePer1M": null,
+        "outputTokPerSec": null
+      },
+      "scores": {
+        "coding": null,
+        "agents": null,
+        "reasoning": null,
+        "math": null,
+        "vision": null,
+        "longContext": null,
+        "chinese": null,
+        "creative": null,
+        "speed": null,
+        "value": null
+      },
+      "benchmarks": {
+        "lmArenaOverallElo": null,
+        "lmArenaCodingElo": null,
+        "sweBenchVerified": null,
+        "liveCodeBench": null,
+        "gpqaDiamond": null,
+        "artificialAnalysisIndex": null,
+        "aaVersion": null
+      },
+      "strengths": [
+        "100+ round consistent image editing",
+        "native RGBA transparent output",
+        "up to 10 reference image fusion",
+        "multilingual text rendering",
+        "low per-image API cost"
+      ],
+      "summary": "Alibaba's December 2026 unified image generation and editing model engineered for 100+ round consistent edits, native RGBA transparency, up to 10 reference images, and multilingual text rendering via agentic prompt rewriting.",
+      "notes": "Image-only vertical model hosted on QwenCloud / Alibaba Cloud Model Studio ($0.008 per input image, $0.012 per 1K output, $0.024 per 2K output; supports consistent_edit and force_rgba). Scores 1481 on Arena Single Image Edit (tied #3) and 1476 on Multi Image Edit (#4), separate from text/coding LLM leaderboards. No open weights announced."
     }
   ]
 }
